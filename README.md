@@ -1,12 +1,26 @@
 # Threaded HTTP Server
 
-[![Tests](https://github.com/Ykpern/threaded-http-server/actions/workflows/tests.yml/badge.svg)](https://github.com/Ykpern/threaded-http-server/actions/workflows/tests.yml)
-
 A simple HTTP service is easier to debug when routing and response classes are separated from transport. This project provides a small router and a request accounting scenario.
 
-## How it works
+[![Tests](https://github.com/Ykpern/threaded-http-server/actions/workflows/tests.yml/badge.svg)](https://github.com/Ykpern/threaded-http-server/actions/workflows/tests.yml)
+
+## Start with a reproducible request
+
+**Runtime:** Python 3.12; no external Python packages required.
+
+```sh
+git clone https://github.com/Ykpern/threaded-http-server.git
+cd threaded-http-server
+python report_cli.py --input examples/scenario.json --output report.json
+```
+
+The report prints to stdout; `--output` also saves JSON.
+
+## A route replay differs from concurrency measurement
 
 The local threaded router defines a root and health response, with a not-found fallback. The scenario replays route calls. The independent statistics module counts status codes per path, groups response classes and calculates the fraction of error responses.
+
+Counting response classes can validate routing behavior before a network test. The threaded server supports local HTTP requests, but a four-route fixture cannot establish throughput, latency or performance under concurrency.
 
 ### Request routing and status class accounting
 
@@ -29,123 +43,57 @@ flowchart TD
     J --> K["Calculate error-response fraction"]
 ```
 
-## Getting started
+## Three successful routes, one missing route
 
-**Requirements:** Python 3.12 (CI version). The repository has no third-party package installation step.
+The scenario calls the root, health twice and an unknown path. Three responses are status 200 and one is 404. Route statistics group them into 2xx and 4xx, yielding a one-quarter error ratio.
 
-```sh
-git clone https://github.com/Ykpern/threaded-http-server.git
-cd threaded-http-server
-```
+`paths` is the list of local request paths to evaluate.
 
-Run the complete example without starting a server:
+Fixture: [`examples/scenario.json`](examples/scenario.json). Fields — `paths`: array (4 items; string).
 
-```sh
-python report_cli.py --input examples/scenario.json --output report.json
-```
+- Core response status totals: `{"200": 3, "404": 1}` (`status_counts`)
+- Grouped status classes: `{"2xx": 3, "4xx": 1}` (`engineering_analysis.status_classes`)
+- Error response fraction: `0.25` (`engineering_analysis.error_rate`)
 
-For the interactive workbench, start the local service:
+## Local service and batch requests
+
+[`server.py`](server.py) and [`dashboard/`](dashboard/) provide the local editor:
 
 ```sh
 python server.py --port 8000
 ```
 
-Visit <http://127.0.0.1:8000>. The page loads a sample scenario, lets you edit its JSON, sends it to the local workflow and displays the returned report. Use the export feature to save a JSON result.
+Open <http://127.0.0.1:8000>; edit, run and export JSON.
 
-## Input and sample results
-
-`paths` is the list of local request paths to evaluate.
-
-| Field | Shape in the fixture |
-| --- | --- |
-| `paths` | array (4 items; string) |
-
-The shipped input in `examples/scenario.json` is reproduced below.
-
-```json
-{
-  "paths": [
-    "/",
-    "/health",
-    "/bad",
-    "/health"
-  ]
-}
-```
-
-### What to look for in the report
-
-The values below come from an actual local run of the shipped fixture. Arrays and long objects are summarized where necessary; the full command output contains every field. Timings, random IDs or platform-dependent measurements can vary.
-
-| Result field | Meaning | Sample result |
-| --- | --- | --- |
-| `status_counts` | Core response status totals | `{"200": 3, "404": 1}` |
-| `engineering_analysis.status_classes` | Grouped status classes | `{"2xx": 3, "4xx": 1}` |
-| `engineering_analysis.error_rate` | Error response fraction | `0.25` |
-
-The `engineering_analysis` section comes from `request_statistics.py`. It uses the assumptions described in the implementation notes above.
-
-### Experiment
-
-Add a known path repeatedly and a missing path; examine the change in status distribution.
-
-## Repository map
-
-| File or directory | Responsibility |
-| --- | --- |
-| [`http_router.py`](http_router.py) | Resolve route and response status. |
-| [`route_report.py`](route_report.py) | Parse the current scenario and assemble the primary and independent reports. |
-| [`request_statistics.py`](request_statistics.py) | Aggregate route outcome statistics. |
-| [`examples/scenario.json`](examples/scenario.json) | Reproducible input used by the report and tests. |
-| `report_cli.py` | Offline JSON entry point, validation and optional atomic report output. |
-| `server.py` | Loopback HTTP API and static workbench assets. |
-| `client.py` | Local HTTP client with JSON responses and structured errors. |
-| `batch_runner.py` / `examples/batch.json` | Bounded concurrent execution and its runnable input. |
-| `dashboard/` | HTML, CSS and JavaScript for the scenario editor and report view. |
-| `test_*` | Standalone core tests plus scenario, analysis and integration verification. |
-| `.github/workflows/tests.yml` | CI commands for the repository. |
-
-## Local API and batch execution
-
-The service listens on loopback; it is for development rather than public deployment. While the server is running, the Python client can execute the same scenario through HTTP:
+In another terminal, run the [client](client.py) or [batch runner](batch_runner.py):
 
 ```sh
 python client.py --port 8000 --input examples/scenario.json --output report.json
+python batch_runner.py examples/batch.json --workers 2
 ```
 
-| Method | Endpoint | Behavior |
-| --- | --- | --- |
-| `GET` | `/api/info` | Project title and request-size metadata. |
-| `GET` | `/api/scenario` | Complete sample scenario. |
-| `POST` | `/api/run` | Accept one JSON scenario and return its report. |
-| `POST` | `/api/batch` | Accept `{ "items": [...], "workers": 2 }` and return ordered per-scenario results. |
+- Read: `GET /api/info`, `GET /api/scenario`
+- Execute: `POST /api/run`, `POST /api/batch` (body: `{"items": [...], "workers": 2}`)
+- Batch: ID + scenario per entry; 16 items, 4 workers maximum. Ordered results, isolated failures, successful-input SHA-256 fingerprints.
 
-Example of an equivalent request in PowerShell (with the server running):
+Raw HTTP request in PowerShell:
 
 ```powershell
 curl.exe -s -H "Content-Type: application/json" --data-binary "@examples/scenario.json" http://127.0.0.1:8000/api/run
 ```
 
-Run several scenarios locally without HTTP:
+These interfaces bind to loopback for local experimentation.
 
-```sh
-python batch_runner.py examples/batch.json --workers 2
-```
+## Regression and integration checks
 
-Each batch entry includes a unique ID and a scenario object. The batch runner accepts up to sixteen scenarios and four workers, preserves input order, isolates invalid entries and includes a SHA-256 fingerprint of each successful input. No report is written unless an output path is explicitly requested.
-
-## Tests
-
-The scenario and `request_statistics.py` tests check sample-specific behavior, the merged report and preservation of the input. Server and client tests make real loopback HTTP requests; the batch tests cover bounded execution, order and failure isolation.
-
-A regression check from [`test_request_statistics.py`](test_request_statistics.py) pins the following sample expectations (excerpt):
+[`test_request_statistics.py`](test_request_statistics.py) checks the sample invariants, including:
 
 ```python
 self.assertEqual(report['status_classes']['4xx'], 1)
 self.assertEqual(report['error_rate'], 0.25)
 ```
 
-Run the same standalone test scripts configured in GitHub Actions:
+Commands in [GitHub Actions](.github/workflows/tests.yml):
 
 ```sh
 python test_http_router.py
@@ -156,6 +104,16 @@ python test_client.py
 python test_batch_runner.py
 ```
 
-## Scope and trade-offs
+## Implementation entry points
+
+- [`http_router.py`](http_router.py) — Resolve route and response status. Code: `route`, `serve`.
+- [`route_report.py`](route_report.py) — HTTP request report (scenario orchestration). Code: `base_run`, `run`.
+- [`request_statistics.py`](request_statistics.py) — Aggregate route outcome statistics. Code: `analyze`.
+
+## Exercise another request sequence
+
+Add a known path repeatedly and a missing path; examine the change in status distribution.
+
+## Deployment boundaries
 
 This is a local study in routing, not a hardened public HTTP service. The workbench transport also uses a loopback listener.
