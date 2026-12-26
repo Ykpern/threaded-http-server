@@ -1,0 +1,24 @@
+[
+  {
+    "id": "baseline",
+    "scenario": {
+      "paths": [
+        "/",
+        "/health",
+        "/bad",
+        "/health"
+      ]
+    }
+  },
+  {
+    "id": "repeat",
+    "scenario": {
+      "paths": [
+        "/",
+        "/health",
+        "/bad",
+        "/health"
+      ]
+    }
+  }
+]
