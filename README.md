@@ -8,20 +8,26 @@ A simple HTTP service is easier to debug when routing and response classes are s
 
 The local threaded router defines a root and health response, with a not-found fallback. The scenario replays route calls. The independent statistics module counts status codes per path, groups response classes and calculates the fraction of error responses.
 
+### Request routing and status class accounting
+
+The router implements a small local response table; the reporting scenario counts status codes per requested path and groups response classes.
+
 ```mermaid
 flowchart TD
-    A["Requested paths"]
-    B["Resolve route and response status"]
-    C["Aggregate route outcome statistics"]
-    D["HTTP request report"]
-    A --> B
-    A --> C
-    B --> D
-    C --> D
-    D --> E["CLI or local HTTP response"]
+    A["Request path list"] --> B["Select next path"]
+    B --> C{"Path equals /health?"}
+    C -->|Yes| D["200 health response"]
+    C -->|No| E{"Path equals root?"}
+    E -->|Yes| F["200 service response"]
+    E -->|No| G["404 not-found response"]
+    D --> H["Add path and status to trace"]
+    F --> H
+    G --> H
+    H --> I{"More paths?"}
+    I -->|Yes| B
+    I -->|No| J["Group status totals by response class"]
+    J --> K["Calculate error-response fraction"]
 ```
-
-The two branches use the same input. `request_statistics.py` contributes its own findings to the report assembled by `route_report.py`, so the results can be inspected side by side.
 
 ## Getting started
 
